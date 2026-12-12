@@ -73,7 +73,7 @@ interface IDexV2Router02 {
  *       5% 回流底池（双边加池，见下）
  *      65% LP 分红（换 USDT 后按实时 LP 份额直推持有者）
  *    其中 10%+65%=75% 的税费代币累积后由 processTax 换成 USDT 再分配。
- * 2. 动态卖税：keeper 每天早 8 点（北京时间 = UTC 0 点）调用 snapshotPrice，
+ * 2. 动态卖税：每个 UTC 日（北京时间 8 点起）keeper 可调用一次 snapshotPrice，
  *    相对上一次快照价计算跌幅，按线性插值上调卖税：
  *      跌 <5%        → 5%
  *      跌 5%~8%      → 8%~13%
@@ -81,24 +81,26 @@ interface IDexV2Router02 {
  *      跌 15%~25%    → 20%~30%
  *      跌 >=25%      → 30% 封顶
  *    卖税中超出基础 5% 的部分，代币直接转营销钱包。
- * 3. 盈利税 30%：合约记录每地址买入加权均价作成本，卖出时仅对
- *    “卖价高于成本”的盈利部分征 30%，代币并入回流桶双边回流。在卖税之外叠加。
+ * 3. 盈利税 30%：合约记录每地址买入加权均价作成本，卖出时以当前现货价判断，
+ *    仅对“现货价高于成本”的盈利部分征 30%，代币并入回流桶双边回流。在卖税之外叠加。
  * 4. 撤池税：按全局底池创建时间阶梯（所有地址同一时钟）：
  *      <180 天 80%，180~365 天 50%，>=365 天 0%。
  *    扣除部分代币全部直接转营销钱包（不销毁）。
  *    注意：只能拦截代币一侧，USDT 一侧无法在代币层收税。
- * 5. 底池通缩：任何人可调用 burnPairDaily，每满 1 天把底池代币余额的 1%
- *    转入黑洞并 sync。
+ * 5. 底池通缩：任何人可调用 burnPairDaily，默认每满 1 天按 pairBurnBps（默认 1%）
+ *    把底池代币余额转入黑洞并 sync；周期与比例可由 owner 调整。
  * 6. 双边回流（双边加池模式）：回流桶代币留一半，另一半换 USDT，
  *    再 addLiquidity(代币, USDT) 等比加池，LP 铸给营销钱包。不压价。
- * 7. LP 分红（实时直推模式）：交易自动登记 lpProviders；每笔转账末尾
- *    以 gas 上限轮询 processLP，约每 lpRewardInterval 块按 实时 LP 余额/总供应
- *    把分红 USDT 直推持有者钱包。无 pending、无 claim、无快照延迟。
+ * 7. LP 分红（实时直推模式）：交易自动登记 lpProviders；普通买卖与钱包转账末尾
+ *    以 gas 上限轮询 _processLP（免费名单、铸造、销毁不触发），约每 lpRewardInterval 块
+ *    按 实时 LP 余额/总供应 把分红 USDT 直推持有者钱包。`pendingOf` 仅为估算，
+ *    实际分红由 _processLP 直推，无需 claim，也无快照延迟。
  *
  * 关键设计：
  * - 撤池识别：代币从 pair 转出且 pair 的 USDT 余额 <= 储备 ⇒ 撤池。
- * - K 值安全：所有税费子转账之和严格等于原转账量；回流/燃烧只在独立函数
- *   中于 swap 之外执行；双边加池走 router.addLiquidity 由 pair.mint 更新储备。
+ * - K 值安全：所有税费子转账之和严格等于原转账量；基础税中的黑洞销毁在转账内完成，
+ *   回流换 U/加池只在独立函数中于 swap 之外执行；双边加池走 router.addLiquidity
+ *   由 pair.mint 更新储备。
  * - 加池（代币转入 pair）按卖出处理，会收卖税+盈利税；owner 默认免手续费，
  *   主 LP 由 owner 添加不受影响。如需免除其他地址，用 setExcludedFromFees。
  */
@@ -108,9 +110,9 @@ contract TaxSplitToken is ERC20, Ownable2Step, ReentrancyGuard {
     uint256 public constant BPS = 10_000;
     uint256 public constant MAX_BUY_SELL_TAX_BPS = 1_500; // 基础买卖税上限 15%
     uint256 public constant MAX_WITHDRAW_BPS = 9_000; // 撤池税最高 90%
-    uint256 public constant MAX_PAIR_BURN_BPS = 500; // 每日最多烧底池 5%
+    uint256 public constant MAX_PAIR_BURN_BPS = 500; // 单次最多烧底池 5%
     uint256 public constant MIN_PAIR_BURN_INTERVAL = 6 hours;
-    uint256 public constant LP_PROCESS_GAS = 500_000; // processLP 单次 gas 上限
+    uint256 public constant LP_PROCESS_GAS = 500_000; // _processLP 单次 gas 上限
 
     // ---- 基础税固定拆分（占基础 5% 税的比例，合计 100%）----
     uint256 public constant BASE_TAX_BPS = 500; // 基础税 5%，动态卖税的拆分基准
@@ -171,7 +173,7 @@ contract TaxSplitToken is ERC20, Ownable2Step, ReentrancyGuard {
     uint256 private progressLPBlock; // 上次执行分红的块号
     uint256 public lpDividendReserve; // USDT 分红准备金（processTax 注入）
     uint256 public totalLpDividendsDistributed; // 累计已发放 USDT
-    bool private _processingLP; // processLP 防重入
+    bool private _processingLP; // _processLP 防重入
 
     // ---- 税费处理 ----
     uint256 public swapThreshold;
@@ -335,7 +337,7 @@ contract TaxSplitToken is ERC20, Ownable2Step, ReentrancyGuard {
     /// @dev 所有转账统一入口（OZ v5 钩子）：
     /// 1) 铸造/销毁直接放行；2) 换税中/免费名单免税放行；
     /// 3) pair 转出区分买入/撤池并登记买方；转入 pair 按卖出并登记卖方；
-    /// 4) 普通转账免税并结转成本基准；5) 末尾轮询 processLP 直推分红。
+    /// 4) 普通转账免税并结转成本基准；5) 普通转账末尾轮询 _processLP 直推分红。
     function _update(address from, address to, uint256 value) internal override {
         if (value == 0) {
             super._update(from, to, value);
@@ -362,7 +364,7 @@ contract TaxSplitToken is ERC20, Ownable2Step, ReentrancyGuard {
                 _takeWithdrawTax(from, to, value);
             } else {
                 uint256 tax = (value * buyTaxBps) / BPS;
-                _recordAcquire(to, value - tax, _buyExecutionPrice(value)); // 买入记加权成本
+                _recordAcquire(to, value - tax, _buyExecutionPrice(value - tax)); // 按实际到手数量记加权成本
                 _takeBuyTax(from, to, value);
             }
         } else if (toPair) {
@@ -376,14 +378,14 @@ contract TaxSplitToken is ERC20, Ownable2Step, ReentrancyGuard {
         _processLP(LP_PROCESS_GAS); // 交易末尾轮询直推 LP 分红
     }
 
-    /// @dev 买入税：基础税按 20%烧/5%回流/75%换USDT 拆分，子转账之和=value
+    /// @dev 买入税（默认5%，可配置）：按 20%烧/5%回流/75%换USDT 拆分，子转账之和=value
     function _takeBuyTax(address from, address to, uint256 value) private {
         uint256 tax = (value * buyTaxBps) / BPS;
         _splitBaseTax(from, tax);
         _move(from, to, value - tax);
     }
 
-    /// @dev 卖出税：基础5%拆分 + 超出5%部分直转营销 + 盈利税30%回流，之和=value
+    /// @dev 卖出税：基础税（默认5%，可配置）拆分 + 超出基础部分直转营销 + 盈利税30%回流，之和=value
     function _takeSellTax(address from, address to, uint256 value) private {
         uint256 effBps = effectiveSellTaxBps();
         uint256 baseBps = effBps > BASE_TAX_BPS ? BASE_TAX_BPS : effBps;
@@ -454,11 +456,11 @@ contract TaxSplitToken is ERC20, Ownable2Step, ReentrancyGuard {
         avgCostUsdt[to] = (avgCostUsdt[to] * oldBal + senderAvg * value) / newBal;
     }
 
-    /// @dev 买入实际成交价 = 本次打入 pair 的 USDT / 转出代币量（含滑点）
-    function _buyExecutionPrice(uint256 value) private view returns (uint256) {
+    /// @dev 买入实际成交价 = 本次打入 pair 的 USDT / 买方实际到手代币量（含滑点与买入税）
+    function _buyExecutionPrice(uint256 netValue) private view returns (uint256) {
         (address quote, uint256 quoteReserve, ) = _quoteInfo();
         uint256 quoteIn = IERC20(quote).balanceOf(pair) - quoteReserve;
-        return (quoteIn * 1e18) / value;
+        return (quoteIn * 1e18) / netValue;
     }
 
     /// @dev 读取主交易对的计价币/储备（按 token0 排序自适应）
@@ -565,11 +567,11 @@ contract TaxSplitToken is ERC20, Ownable2Step, ReentrancyGuard {
     // 税费换 USDT / 双边回流
     // ---------------------------------------------------------------------
 
-    /// @notice 把累积的税费代币换成 USDT，按 10:65 分给营销与 LP 分红准备金
+    /// @notice 把累积的税费代币换成 USDT，按 10:65（营销约 13.33%、LP 分红约 86.67%）分给营销与 LP 分红准备金
     /// @param amount 本次处理代币量，0 表示用 maxSwapPerCall
     /// @param minUsdtOut 最小 USDT 输出，防三明治；keeper 链下计算后传入
     /// @dev 受 maxSwapPerCall、底池余额 1%、swapTaxTokens 三重上限；失败仅发事件。
-    /// 分红 USDT 留在准备金，由后续交易触发的 processLP 直推持有者。
+    /// 分红 USDT 留在准备金，由后续交易触发的 _processLP 直推持有者。
     function processTax(uint256 amount, uint256 minUsdtOut) external onlyKeeper nonReentrant {
         uint256 balance = swapTaxTokens;
         if (balance < swapThreshold) return;
@@ -650,7 +652,7 @@ contract TaxSplitToken is ERC20, Ownable2Step, ReentrancyGuard {
     // 底池每日通缩
     // ---------------------------------------------------------------------
 
-    /// @notice 每满一个周期把底池代币余额的 1% 转入黑洞并 sync（任何人可调）
+    /// @notice 每满一个周期按 pairBurnBps（默认 1%）把底池代币余额转入黑洞并 sync（任何人可调）
     function burnPairDaily() external nonReentrant {
         require(block.timestamp >= lastPairBurnAt + pairBurnInterval, "Too soon");
         uint256 balance = balanceOf(pair);
@@ -666,7 +668,7 @@ contract TaxSplitToken is ERC20, Ownable2Step, ReentrancyGuard {
     // 每日价格快照与动态卖税
     // ---------------------------------------------------------------------
 
-    /// @notice keeper 每天早 8 点（北京时间=UTC 0 点）调用，统计跌幅并更新卖税
+    /// @notice 每个 UTC 日（北京时间 8 点起）keeper 调用一次，统计跌幅并更新卖税
     /// @dev 相对上次快照价计算跌幅；当天未调用则沿用上一档。价格为储备现货价，
     /// 存在快照时点被操纵风险，故限 keeper 调用并由其准点执行。
     function snapshotPrice() external onlyKeeper {

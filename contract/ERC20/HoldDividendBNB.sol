@@ -273,7 +273,7 @@ abstract contract AbsToken is IERC20, Ownable {
         _balances[sender] = _balances[sender] - tAmount;
         uint256 feeAmount;
         //转账，交易
-        //6%持币分BNB  2%营销
+        //默认 6%持币分BNB、2%营销（税率可配置）
         if (fee > 0) {
             feeAmount = tAmount * fee / 100;
             //累计在合约里，等待时机卖出，分红
@@ -290,7 +290,7 @@ abstract contract AbsToken is IERC20, Ownable {
     function swapTokenForFund(uint256 tokenAmount) private lockTheSwap {
         uint256 initialBalance = address(this).balance;
 
-        //6%持币分BNB  2%营销，将合约里的代币兑换为 BNB
+        //默认 6%持币分BNB、2%营销（税率可配置），将合约里的代币兑换为 BNB
         address[] memory path = new address[](2);
         path[0] = address(this);
         path[1] = _swapRouter.WETH();

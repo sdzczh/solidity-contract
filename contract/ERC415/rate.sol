@@ -252,6 +252,6 @@ abstract contract ERC314 is IEERC314 {
   }
 }
 
-contract X314_20 is ERC314 {
-  constructor() ERC314("X314 2.0", "X314 2.0", 1000000000000 * 10 ** 18) {}
+contract RateToken is ERC314 {
+  constructor() ERC314("Rate Token", "RATE", 1000000000000 * 10 ** 18) {}
 }

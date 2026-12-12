@@ -200,7 +200,7 @@ contract ReferralDividendToken is Context, IERC20, IERC20Metadata, Ownable {
         marketAddress = _target;
     }
 
-    //修改回流底池钱包
+    //修改回流钱包
     function setBackAddress(address _target) public onlyOwner{
         backAddress = _target;
     }

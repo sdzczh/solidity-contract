@@ -1227,9 +1227,9 @@ contract Mytoken is ERC20, Ownable {
 
     uint256 public swapTokensAtAmount;
 
-    //时间1
+    //开盘时间：此前除白名单外禁止交易
     uint256 public _time1 = 1727418556;
-    //时间2
+    //限时交易结束时间：此前的买入/卖出仅白名单地址可成交
     uint256 public _time2 = 1727425156;
 
     uint256 public buyTokenRewardsFee;
@@ -1250,8 +1250,8 @@ contract Mytoken is ERC20, Ownable {
     uint256 public totalSupply_ = 420000000000;//供应量 不用后面18位
     address public rewardAddr_;//分红币合约地址
     address public marketingWalletAddr_;//营销钱包地址
-    uint256[4] public  buyFeeSetting_ = [15,5,10,5];//买入手续费：持币分红、回流、营销钱包、销毁
-    uint256[4] public  sellFeeSetting_ = [15,5,10,5];//卖出手续费：持币分红、回流、营销钱包、销毁
+    uint256[4] public  buyFeeSetting_ = [15,5,10,5];//买入手续费（千分比）：持币分红、回流、营销钱包、销毁
+    uint256[4] public  sellFeeSetting_ = [15,5,10,5];//卖出手续费（千分比）：持币分红、回流、营销钱包、销毁
     uint256 public tokenBalanceForReward_ = 1000000000 * 10 ** 18;//持币门槛，后面+18个0
 
     address public deadWallet = 0x000000000000000000000000000000000000dEaD;

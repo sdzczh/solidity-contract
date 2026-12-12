@@ -197,7 +197,7 @@ contract MintBurnToken is IERC20, Ownable {
 
     uint256 public startTradeBlock;
 
-    uint256 public numTokensSellRate = 20; // 100%
+    uint256 public numTokensSellRate = 20; // 百分比（20 = 20%）
 
     address public _mainPair;
     uint256 public lastLpBurnTime;

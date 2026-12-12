@@ -727,6 +727,9 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
     mapping(uint256 => mapping(address => BetInfo)) public ledger;
     mapping(uint256 => Round) public rounds;
     mapping(address => uint256[]) public userRounds;
+    mapping(uint256 => bool) public rewardsCalculated;
+    // 轮次费率快照（打包：market | r1<<16 | r2<<32 | r3<<48），避免调整费率影响历史轮次结算
+    mapping(uint256 => uint256) public feeSnapshot;
 
     mapping(uint256 => mapping(Position => uint256)) public roundsNumber; //竞猜人次
 
@@ -749,6 +752,13 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
         uint256 rewardAmount;
         bool oracleCalled;
         bool isBet;
+    }
+
+    struct ProfitSplit {
+        uint256 marketAmt;
+        uint256 rcm1Amt;
+        uint256 rcm2Amt;
+        uint256 rcm3Amt;
     }
 
     struct TimeStamp{
@@ -818,6 +828,7 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
         IERC20 _tokens,
         IERC20 _otherTokens
     ) {
+        require(_marketAddress != address(0), "Market address is zero");
         tokens = _tokens;
         otherTokens = _otherTokens;
         marketAddress = _marketAddress;
@@ -837,7 +848,8 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
     function binding(address _target) external returns(bool){
         require(msg.sender != _target, "The recommender cannot be yourself");
         require(recommendAddress[msg.sender] == address(0), "There are already referrals");
-        require(player[recommendAddress[msg.sender]], "The recommender must have participated in the quiz");
+        require(_target != address(0), "The recommender cannot be the zero address");
+        require(player[_target], "The recommender must have participated in the quiz");
         recommendAddress[msg.sender] = _target;
         return true;
     }
@@ -910,10 +922,6 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
      */
     function claim(uint256[] calldata epochs) external nonReentrant notContract {
         uint256 reward; // Initializes reward
-        uint256 rcm1Amt;
-        uint256 rcm2Amt;
-        uint256 rcm3Amt;
-        uint256 marketAmt;
 
         for (uint256 i = 0; i < epochs.length; i++) {
             require(rounds[epochs[i]].times.startTimestamp != 0, "Round has not started");
@@ -923,25 +931,21 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
 
             // 竞猜有效
             if (rounds[epochs[i]].oracleCalled) {
-                // 猜对
-                if(claimable(epochs[i], msg.sender)){
-                    Round memory round = rounds[epochs[i]];
-                    //轮空
-                    if(round.isBet){
-                        require(refundable(epochs[i], msg.sender), "Not eligible for refund");
-                        addedReward = ledger[epochs[i]][msg.sender].amount;
-                        recommendOtherAmt[msg.sender] = ledger[epochs[i]][msg.sender].amount * failureFee / 10000;
-                    }else{
-                        addedReward = (ledger[epochs[i]][msg.sender].amount * round.rewardAmount) / round.rewardBaseCalAmount;
-                        marketAmt = addedReward / (10000 - totalFee) * marketFee / 10000000;
-                        rcm1Amt = addedReward / (10000 - totalFee) * recommend1Fee / 10000000;
-                        rcm2Amt = addedReward / (10000 - totalFee) * recommend2Fee / 10000000;
-                        rcm3Amt = addedReward / (10000 - totalFee) * recommend3Fee / 10000000;
-                        distributionProfit(rcm1Amt, rcm2Amt, rcm3Amt, marketAmt, msg.sender);
+                Round storage round = rounds[epochs[i]];
+                //轮空：只有单边下注，退还该轮全部下注本金，并额外补偿其他币
+                if(round.isBet){
+                    BetInfo storage betInfo = ledger[epochs[i]][msg.sender];
+                    if(!betInfo.claimed && betInfo.amount != 0){
+                        addedReward = betInfo.amount;
+                        recommendOtherAmt[msg.sender] += betInfo.amount * failureFee / 10000;
                     }
-                //猜错    
+                // 猜对
+                }else if(claimable(epochs[i], msg.sender)){
+                    addedReward = (ledger[epochs[i]][msg.sender].amount * round.rewardAmount) / round.rewardBaseCalAmount;
+                    _distributeWin(epochs[i], addedReward, msg.sender);
+                //猜错
                 }else if(isLotteryFailure(epochs[i], msg.sender)){
-                    recommendOtherAmt[msg.sender] = ledger[epochs[i]][msg.sender].amount * failureFee / 10000;
+                    recommendOtherAmt[msg.sender] += ledger[epochs[i]][msg.sender].amount * failureFee / 10000;
                 }
             }
             // 竞猜无效 退还金额
@@ -965,33 +969,74 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
      * 提取其他币收益
      */
     function claimOtherRecommend() external nonReentrant notContract {
-        require(recommendOtherAmt[msg.sender] > 0, "no amount");
-        _safeTransfeTokens(otherTokens, address(msg.sender), recommendOtherAmt[msg.sender]);
+        uint256 amount = recommendOtherAmt[msg.sender];
+        require(amount > 0, "no amount");
+        recommendOtherAmt[msg.sender] = 0;
+        _safeTransfeTokens(otherTokens, address(msg.sender), amount);
     }
 
     /**
      * 提取推荐收益
      */
     function claimRecommend() external nonReentrant notContract {
-        require(recommendAmt[msg.sender] > 0, "no amount");
-        _safeTransfeTokens(tokens, address(msg.sender), recommendAmt[msg.sender]);
+        uint256 amount = recommendAmt[msg.sender];
+        require(amount > 0, "no amount");
+        recommendAmt[msg.sender] = 0;
+        _safeTransfeTokens(tokens, address(msg.sender), amount);
     }
 
     
     /**
+     * @notice 按结算时快照的费率，把中奖者收益拆分为营销与三级推荐
+     * @dev 避免费率调整后历史轮次超付或欠付
+     */
+    function _distributeWin(uint256 epoch, uint256 addedReward, address user) internal {
+        ProfitSplit memory p = _splitWin(epoch, addedReward);
+        distributionProfit(p.rcm1Amt, p.rcm2Amt, p.rcm3Amt, p.marketAmt, user);
+    }
+
+    /// @dev 按结算时快照的费率拆分，避免费率调整后历史轮次超付或欠付
+    function _splitWin(uint256 epoch, uint256 addedReward) internal view returns (ProfitSplit memory p) {
+        uint256 snap = feeSnapshot[epoch];
+        uint256 marketAmt = snap & 0xFFFF;
+        uint256 rcm1Amt = (snap >> 16) & 0xFFFF;
+        uint256 rcm2Amt = (snap >> 32) & 0xFFFF;
+        uint256 rcm3Amt = (snap >> 48) & 0xFFFF;
+        uint256 roundTotalFee = marketAmt + rcm1Amt + rcm2Amt + rcm3Amt;
+        require(roundTotalFee < 10000, "Bad fee snapshot");
+        uint256 denom = 10000 - roundTotalFee;
+        p.marketAmt = addedReward * marketAmt / denom;
+        p.rcm1Amt = addedReward * rcm1Amt / denom;
+        p.rcm2Amt = addedReward * rcm2Amt / denom;
+        p.rcm3Amt = addedReward * rcm3Amt / denom;
+    }
+
+    /**
      * @notice 分配竞猜币收益
      */
     function distributionProfit(uint256 _rcm1Amt, uint256 _rcm2Amt, uint256 _rcm3Amt, uint256 _marketAmt, address _address) internal{
-        if(_rcm1Amt != 0 && _rcm2Amt != 0 && _rcm3Amt != 0){
-            address rcm;
-            rcm = recommendAddress[_address];
-            recommendAmt[rcm] = _rcm1Amt;
-            rcm = recommendAddress[rcm];
-            recommendAmt[rcm] = _rcm2Amt;
-            rcm = recommendAddress[rcm];
-            recommendAmt[rcm] = _rcm3Amt;
+        address rcm1 = recommendAddress[_address];
+        if(rcm1 != address(0)){
+            recommendAmt[rcm1] += _rcm1Amt;
+        }else{
+            _marketAmt += _rcm1Amt;
         }
-        recommendAmt[marketAddress] = _marketAmt;
+
+        address rcm2 = recommendAddress[rcm1];
+        if(rcm2 != address(0)){
+            recommendAmt[rcm2] += _rcm2Amt;
+        }else{
+            _marketAmt += _rcm2Amt;
+        }
+
+        address rcm3 = recommendAddress[rcm2];
+        if(rcm3 != address(0)){
+            recommendAmt[rcm3] += _rcm3Amt;
+        }else{
+            _marketAmt += _rcm3Amt;
+        }
+
+        recommendAmt[marketAddress] += _marketAmt;
     }
 
     /**
@@ -1141,6 +1186,7 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
     function setMarketFee(uint256 _treasuryFee) external whenPaused onlyAdmin {
         marketFee = _treasuryFee;
         totalFee = marketFee + recommend1Fee + recommend2Fee + recommend3Fee;
+        require(totalFee < 10000, "Total fee too high");
         emit NewTreasuryFee(currentEpoch, marketFee, "marketFee");
     }
     
@@ -1151,6 +1197,7 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
     function setRecommend1Fee(uint256 _treasuryFee) external whenPaused onlyAdmin {
         recommend1Fee = _treasuryFee;
         totalFee = marketFee + recommend1Fee + recommend2Fee + recommend3Fee;
+        require(totalFee < 10000, "Total fee too high");
         emit NewTreasuryFee(currentEpoch, marketFee, "recommend1Fee");
     }
     
@@ -1161,6 +1208,7 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
     function setRecommend2Fee(uint256 _treasuryFee) external whenPaused onlyAdmin {
         recommend2Fee = _treasuryFee;
         totalFee = marketFee + recommend1Fee + recommend2Fee + recommend3Fee;
+        require(totalFee < 10000, "Total fee too high");
         emit NewTreasuryFee(currentEpoch, marketFee, "recommend2Fee");
     }
     
@@ -1171,6 +1219,7 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
     function setRecommend3Fee(uint256 _treasuryFee) external whenPaused onlyAdmin {
         recommend3Fee = _treasuryFee;
         totalFee = marketFee + recommend1Fee + recommend2Fee + recommend3Fee;
+        require(totalFee < 10000, "Total fee too high");
         emit NewTreasuryFee(currentEpoch, marketFee, "recommend3Fee");
     }
     
@@ -1179,17 +1228,21 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
      * @dev Callable by admin
      */
     function setFailureFee(uint256 _treasuryFee) external whenPaused onlyAdmin {
+        require(_treasuryFee <= 10000, "failureFee too high");
         failureFee = _treasuryFee;
 
         emit NewTreasuryFee(currentEpoch, marketFee, "failureFee");
     }
 
     /**
-     * @notice 设定推荐人
+     * @notice 设定指定用户的推荐人
      * @dev Callable by admin
      */
-    function setFailureFee(address _target) external onlyAdmin {
-        recommendAddress[msg.sender] = _target;
+    function setRecommend(address _user, address _target) external onlyAdmin {
+        require(_user != address(0), "Cannot be zero address");
+        require(_user != _target, "The recommender cannot be yourself");
+        require(_target == address(0) || player[_target], "The recommender must have participated in the quiz");
+        recommendAddress[_user] = _target;
     }
     
     /**
@@ -1274,7 +1327,7 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
      */
     function claimable(uint256 epoch, address user) public view returns (bool) {
         BetInfo memory betInfo = ledger[epoch][user];
-        Round memory round = rounds[epoch];
+        Round storage round = rounds[epoch];
         if (round.lockPrice == round.closePrice) {
             return false;
         }
@@ -1293,7 +1346,7 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
      */
     function isLotteryFailure(uint256 epoch, address user) public view returns (bool) {
         BetInfo memory betInfo = ledger[epoch][user];
-        Round memory round = rounds[epoch];
+        Round storage round = rounds[epoch];
         if (round.lockPrice == round.closePrice) {
             return false;
         }
@@ -1312,7 +1365,7 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
      */
     function refundable(uint256 epoch, address user) public view returns (bool) {
         BetInfo memory betInfo = ledger[epoch][user];
-        Round memory round = rounds[epoch];
+        Round storage round = rounds[epoch];
         return
             !round.oracleCalled &&
             !betInfo.claimed &&
@@ -1325,12 +1378,15 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
      * @param epoch: epoch
      */
     function _calculateRewards(uint256 epoch) internal {
-        require(rounds[epoch].rewardBaseCalAmount == 0 && rounds[epoch].rewardAmount == 0, "Rewards calculated");
         Round storage round = rounds[epoch];
+        require(!rewardsCalculated[epoch], "Rewards calculated");
+        rewardsCalculated[epoch] = true;
         uint256 rewardBaseCalAmount;
         uint256 marketAmt;
         uint256 treasuryAmt;
         uint256 rewardAmount;
+
+        feeSnapshot[epoch] = marketFee | (recommend1Fee << 16) | (recommend2Fee << 32) | (recommend3Fee << 48);
 
         // Bull wins
         if (round.closePrice > round.lockPrice) {
@@ -1360,6 +1416,7 @@ contract PredictionPool is Ownable, Pausable, ReentrancyGuard {
             rewardBaseCalAmount = 0;
             rewardAmount = 0;
             marketAmt = round.totalAmount;
+            recommendAmt[marketAddress] += marketAmt;
         }
         round.rewardBaseCalAmount = rewardBaseCalAmount;
         round.rewardAmount = rewardAmount;

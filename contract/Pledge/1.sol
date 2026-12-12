@@ -57,14 +57,14 @@ contract Pledge {
     
     mapping(address => PledgeOrder) public _orders;
 
-    //a代币合约地址 旧币
+    //收益发放代币（旧币）
     ERC20 public _PledgeToken;
-    //b代币合约地址
+    //质押代币（新币）
     ERC20 public _newToken;
 
     address public zero = 0x0000000000000000000000000000000000000001;
 
-    //千分之三收益
+    //日收益率默认千分之三（按奖池总量计，即质押额的 0.9%/日）
     uint256 public _rewardFee = 3;
     //质押数量3倍进奖池
     uint256 public _powerFee = 3;
@@ -83,7 +83,7 @@ contract Pledge {
         uint256 rewardAmount;
     }
  
-    constructor(ERC20 pledgeToken_, ERC20 newToken_) public {
+    constructor(ERC20 pledgeToken_, ERC20 newToken_) {
         owner = msg.sender;
         _PledgeToken = pledgeToken_;
         _newToken = newToken_;
@@ -107,12 +107,13 @@ contract Pledge {
     }
  
     function createOrder(uint256 trcAmount) private {
+        uint256 power = trcAmount * _powerFee;
         _orders[msg.sender] = PledgeOrder(
             true,
             block.timestamp,
             0,
-            trcAmount,
-            trcAmount
+            power,
+            power
         );
     }
 
@@ -124,9 +125,13 @@ contract Pledge {
         require(day > 0 || order.receiveAmount > 0, "no reward");
         uint256 pledgeBalance = _PledgeToken.balanceOf(address(this));
 
-        // 奖池总量 * 收益倍率 * 天数 + 分销收益
+        // 自有收益 = 奖池总量 * 日收益率 * 天数，且不超过奖池剩余额度
         uint256 profits = order.totalAmount * _rewardFee / 1000 * day;
-        
+        if (profits > order.rewardAmount) {
+            profits = order.rewardAmount;
+        }
+        order.rewardAmount -= profits;
+
         address rec1 = recommendList[msg.sender];
         if(rec1 != address(0)){
             PledgeOrder storage order1 = _orders[rec1];
@@ -143,13 +148,13 @@ contract Pledge {
             }
         }
 
+        // 分销奖励为额外发放，不扣减用户自有收益
         profits += order.receiveAmount;
         require(pledgeBalance >= profits, "no balance");
         _PledgeToken.safeTransfer(address(msg.sender), profits);
         //提取收益后刷新时间
         order.lastTime = block.timestamp;
         order.receiveAmount = 0;
-        order.rewardAmount = order.rewardAmount - profits;
     }
 
 	//查询收益
@@ -157,8 +162,11 @@ contract Pledge {
         require(address(msg.sender) == address(tx.origin), "no contract");
         PledgeOrder memory order = _orders[_target];
         uint256 day = (block.timestamp - order.lastTime) / SECONDS_PER_DAY;
-        uint256 profits = order.totalAmount * _rewardFee / 1000 * day + order.receiveAmount;
-        return profits;
+        uint256 profits = order.totalAmount * _rewardFee / 1000 * day;
+        if (profits > order.rewardAmount) {
+            profits = order.rewardAmount;
+        }
+        return profits + order.receiveAmount;
     }
 
     function changeOwner(address paramOwner) public onlyOwner {
@@ -185,6 +193,8 @@ contract Pledge {
     }
 
     function bind(address _target) public {
+        require(_target != address(0), "target is zero");
+        require(_target != msg.sender, "cannot bind self");
         recommendList[msg.sender] = _target;
     }
 }

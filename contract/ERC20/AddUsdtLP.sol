@@ -95,7 +95,7 @@ abstract contract Ownable {
     }
 }
 
-//这个合约用于暂存USDT，用于回流和营销钱包，分红
+//这个合约用于暂存USDT，用于回流、基金会和分红
 contract TokenDistributor {
     //构造参数传USDT合约地址
     constructor (address token) {
@@ -111,14 +111,14 @@ abstract contract AbsToken is IERC20, Ownable {
     //存储授权数量，资产拥有者 owner => 授权调用方 spender => 授权数量
     mapping(address => mapping(address => uint256)) private _allowances;
 
-    address public fundAddress;//营销钱包地址
+    address public fundAddress;//基金会地址
     address public dividendAddress;//分红钱包地址
 
     string private _name;//名称
     string private _symbol;//符号
     uint8 private _decimals;//精度
 
-    uint256 public fundFee = 100;//营销税
+    uint256 public fundFee = 100;//基金会税
     uint256 public dividendFee = 300;//分红税
     uint256 public burnFee = 300;//销毁税
     uint256 public lpFee = 300;//回流税
@@ -165,22 +165,22 @@ abstract contract AbsToken is IERC20, Ownable {
 
         //总量
         _tTotal = Supply * 10 ** _decimals;
-        //初始代币转给营销钱包
+        //初始代币转给基金会地址
         _balances[FundAddress] = _tTotal;
         emit Transfer(address(0), FundAddress, _tTotal);
 
-        //营销钱包
+        //基金会与分红钱包
         fundAddress = FundAddress;
         dividendAddress = DividendAddress;
 
-        //营销地址为手续费白名单
+        //基金会与分红地址为手续费白名单
         _feeWhiteList[FundAddress] = true;
         _feeWhiteList[DividendAddress] = true;
         _feeWhiteList[msg.sender] = true;
         _feeWhiteList[address(this)] = true;
         _feeWhiteList[address(_swapRouter)] = true;
 
-        //营销钱包卖出条件
+        //触发换 USDT 的税费代币门槛
         numTokensSellToFund = _tTotal / 10000;
 
         _tokenDistributor = new TokenDistributor(usdt);
@@ -270,7 +270,7 @@ abstract contract AbsToken is IERC20, Ownable {
                     }
                 }
 
-                //兑换资产到营销钱包
+                //兑换资产，按比例分给基金会、分红与回流加池
                 uint256 contractTokenBalance = balanceOf(address(this));
                 bool overMinTokenBalance = contractTokenBalance >= numTokensSellToFund;
                 if (
@@ -298,7 +298,7 @@ abstract contract AbsToken is IERC20, Ownable {
         uint256 feeAmount;
         if (takeFee) {
             feeAmount = tAmount * (lpFee + fundFee + dividendFee) / 10000;
-            //营销钱包
+            //税费暂存到合约，后续换 USDT 分配
             _takeTransfer(sender, address(this), feeAmount);
             //销毁
             uint256 burnAmount = tAmount * (burnFee) / 10000;
@@ -324,7 +324,7 @@ abstract contract AbsToken is IERC20, Ownable {
 
         uint256 newBalance = USDT.balanceOf(address(_tokenDistributor)) - initialBalance;
         uint256 totalUsdtFee = lpFee / 2 + dividendFee + fundFee;
-        //营销钱包
+        //基金会
         USDT.transferFrom(address(_tokenDistributor), fundAddress, newBalance * fundFee / totalUsdtFee);
         USDT.transferFrom(address(_tokenDistributor), dividendAddress, newBalance * dividendFee / totalUsdtFee);
 
@@ -416,9 +416,9 @@ contract AddUsdtLP is AbsToken {
         18,
     //总量 120亿
         120 * 10 ** 8,
-    //营销钱包
+    //基金会地址
         msg.sender,
-    //分红钱包,
+    //分红钱包
         msg.sender
     ){
 

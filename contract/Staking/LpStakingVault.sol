@@ -21,7 +21,7 @@ contract LpStakingVault is ERC20, Ownable{
 
     //全网lp质押总额
     uint256 public _totalLpPledge = 0;
-    //全网token质押总额
+    //全网计息代币数量总和（收益计算基数，不是实际质押的币）
     uint256 public _totalTokenPledge = 0;
 
     //是否存在质押 可领取金额
@@ -29,6 +29,7 @@ contract LpStakingVault is ERC20, Ownable{
         bool isExist;
         bool isCheck;
         uint256 lpAmount;
+        uint256 tokenAmount;
         uint256 receiveAmount;
         uint256 endTime;
     }
@@ -42,42 +43,53 @@ contract LpStakingVault is ERC20, Ownable{
 	//质押之前需要先调用lp合约的approve方法 获取授权
     function pledgeToken(uint256 _amount) public{
         require(address(msg.sender) == address(tx.origin), "no contract");
+        require(!_orders[msg.sender].isExist, "Already pledged");
 		    _lpToken.transferFrom(msg.sender, address(this), _amount);
-        if(_orders[msg.sender].isExist == false){
-            _orders[msg.sender] = PledgeOrder(
-            true,
-            false,
-            _amount,
-            0,
-            0
-            );
-        }
+        _orders[msg.sender] = PledgeOrder(
+        true,
+        false,
+        _amount,
+        0,
+        0,
+        0
+        );
     }
 
-	  //提取收益
+	  //到期提取质押的 LP 本金与收益
     function takeProfit() public {
         require(address(msg.sender) == address(tx.origin), "no contract");
         PledgeOrder storage order = _orders[msg.sender];
-        require(block.timestamp - order.endTime > 0, "time no come");
-        uint256 pledgeBalance = _lpToken.balanceOf(address(this));
-
+        require(order.isExist && order.isCheck, "Not checked");
+        require(block.timestamp >= order.endTime, "time no come");
         uint256 profits = order.receiveAmount;
-        
-        require(pledgeBalance >= profits, "no balance");
-        _tokens.transfer(address(msg.sender), profits);
-        _lpToken.transfer(address(msg.sender), order.lpAmount);
+
+        require(_tokens.balanceOf(address(this)) >= profits, "no balance");
+
+        uint256 lpAmount = order.lpAmount;
+        uint256 tokenAmount = order.tokenAmount;
+        _totalLpPledge -= lpAmount;
+        _totalTokenPledge -= tokenAmount;
 
         order.isExist = false;
-        order.receiveAmount = 0;
+        order.isCheck = false;
         order.lpAmount = 0;
+        order.tokenAmount = 0;
+        order.receiveAmount = 0;
+        order.endTime = 0;
+
+        _lpToken.transfer(address(msg.sender), lpAmount);
+        _tokens.transfer(address(msg.sender), profits);
     }
 
     //管理员校验
-    //用户地址 用户质押代币数量 是否通过校验
+    //用户地址 计息代币数量（收益计算基数） 是否通过校验
     function check(address _target, uint256 _tokenAmount, bool _isCheck) public onlyOwner{
         PledgeOrder storage order = _orders[_target];
+        require(order.isExist, "No pledge");
+        require(!order.isCheck, "Already checked");
         order.isCheck = _isCheck;
         if(_isCheck){
+            order.tokenAmount = _tokenAmount;
             order.receiveAmount = _tokenAmount * (100 + _Fee) / 100;
             order.endTime = block.timestamp + PLEDGE_TIMES;
             _totalLpPledge += order.lpAmount;
@@ -108,7 +120,7 @@ contract LpStakingVault is ERC20, Ownable{
     function queryEndSTimes(address _target) public view returns(uint256) {
         require(address(msg.sender) == address(tx.origin), "no contract");
         PledgeOrder memory order = _orders[_target];
-        return order.endTime - block.timestamp;
+        return order.endTime > block.timestamp ? order.endTime - block.timestamp : 0;
     }
 
 	  //查看总LP质押数量
@@ -116,7 +128,7 @@ contract LpStakingVault is ERC20, Ownable{
         return _totalLpPledge;
     }
 
-	  //查看总token质押数量
+	  //查看全网计息代币数量总和（收益计算基数）
     function getParentProfitToken() public view returns(uint256) {
         return _totalTokenPledge;
     }

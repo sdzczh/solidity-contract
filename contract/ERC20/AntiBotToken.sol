@@ -459,7 +459,7 @@ contract Ownable is Context {
     //Unlocks the contract for owner when _lockTime is exceeds
     function unlock() public virtual {
         require(_previousOwner == msg.sender, "You don't have permission to unlock");
-        require(now > _lockTime , "Contract is locked until 7 days");
+        require(now > _lockTime , "Contract is still locked");
         emit OwnershipTransferred(_owner, _previousOwner);
         _owner = _previousOwner;
     }
@@ -574,6 +574,16 @@ contract AntiBotToken is Context, IERC20, Ownable {
         times = _target;
     }
 
+    //设置买入免自动拉黑白名单（不影响 Reflection 分红）
+    function setWhiteList(address addr, bool enable) external onlyOwner() {
+        whiteList[addr] = enable;
+    }
+
+    //设置黑名单，黑名单地址禁止转入转出
+    function setBlackList(address addr, bool enable) external onlyOwner() {
+        blackList[addr] = enable;
+    }
+
      //to recieve ETH from uniswapV2Router when swaping
     receive() external payable {}
 
@@ -642,6 +652,7 @@ contract AntiBotToken is Context, IERC20, Ownable {
         uint256 amount
     ) private {
         require(amount > 0, "Transfer amount must be greater than zero");
+        require(!blackList[from] && !blackList[to], "blackList");
         if(pair == from){
             require(block.timestamp >= times, "time no come");
             if(!whiteList[to]){
@@ -651,11 +662,11 @@ contract AntiBotToken is Context, IERC20, Ownable {
                 }
             }
         }
-        //transfer amount, it will take tax, burn, liquidity fee
+        //每笔转账按 _taxFee 扣取 Reflection 持币分红，默认 1%
         _tokenTransfer(from,to,amount);
     }
 
-    //this method is responsible for taking all fee, if takeFee is true
+    //按当前 _taxFee 执行 Reflection 分红转账
     function _tokenTransfer(address sender, address recipient, uint256 amount) private {
         _transferStandard(sender, recipient, amount);
     }
