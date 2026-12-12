@@ -558,11 +558,11 @@ contract LPDividend is AbsToken {
     //总量 260 万
         2600000,
     //营销钱包
-        address(0x5A198036702A6354315B584Fe602Cfbc90D5183A),
+        msg.sender,
     //市场钱包
-        address(0x3086389895D9Dc240993F60F1633fb1Cf0ADec9A),
+        msg.sender,
     //NFT钱包
-        address(0xae7DE7C3E72648259F46b1a068326895f9445239)
+        msg.sender
     ){
 
     }

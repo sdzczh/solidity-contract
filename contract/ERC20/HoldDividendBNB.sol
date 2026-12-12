@@ -459,7 +459,7 @@ contract DividendBNB is AbsToken {
         18,
         100000000000,
     //营销钱包，也是代币接收地址
-        address(0x344Efc334e084477AF5539E7287C6AEd2CE835EF),
+        msg.sender,
     //分红税率
         6,
     //营销税率

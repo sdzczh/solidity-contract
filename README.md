@@ -1,68 +1,125 @@
-# Solidity 智能合约仓库
-# ERC20标准合约
-## 1. Basics，标准代币，无任何机制
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC20/Basics.sol
-## 2. HoldDividendBNB，持币分红 BNB
-6% 持币分红 BNB，2% 营销钱包 BNB
-买卖、转账都有 8% 滑点，6% 给持币分红 BNB，2% 营销钱包 BNB
-持有 200万 币才能参与分红
-卖不干净，最少留 0.1 币
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC20/HoldDividendBNB.sol
-## 3. RebaseDividendToken，Rebase 分红本币
-4% 持币分红本币，1% 营销钱包本币
-买卖5%滑点，4%给持币分红，1%营销钱包
-未开启交易时，只能项目方加池子，加池子未开放交易，机器人购买高滑点
-手续费白名单，分红排除名单
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC20/RebaseDividend.sol
-## 4. LPDividendUsdt，加LP分红
-加 LP 分红 USDT，推荐关系绑定，推荐分红本币，营销钱包，限购，自动杀区块机器人
-买卖14%滑点，3%给加LP池子分红，4%分配10级推荐，1%营销钱包，1%备用拉盘，5%进入NFT盲盒
-推荐分红，1级0.48%,2级0.44%,3级0.42%，4-10级各0.38%
-限购总量 1%
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC20/LPDividend.sol
-## 5. AddUsdtLP，回流USDT池子
-USDT 回流加池子，营销钱包，销毁
-买卖10%滑点，3%销毁，3%回流筑池（1.5%币、1.5%U），3%LP分红 DAPP实现，1%基金会（U到账）
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC20/AddUsdtLP.sol
-## 6. RateFreely，自由设置买卖不同的手续费
-买15%滑点，卖出5%滑点，分别流向不同的地址
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC20/RateFreely.sol
-## 7.持币分红 
-持币分其他币（USDT、USDC等），不支持分本币，有黑名单、白名单 、销毁、营销钱包等功能 ，持币分红可以设置门槛
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC20/HoldDividendToken.txt
+# Solidity 智能合约模板库
 
-# ERC721标准合约
-## 1. Basics，标准代币，无任何机制
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC721/Basics.sol
+通用 Solidity 合约模板集合，覆盖 ERC-20 机制代币、交易税与风控、持币/LP 分红、多级推荐、Mint 与通缩、质押、预测竞猜、工厂和链上监控。
 
-# ERC1155标准合约
-## 1. Basics，标准代币，无任何机制
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC1155/Basics.sol
+所有模板均已移除项目名称、代币品牌和部署钱包地址，只保留通用参数与公共基础设施地址（如 DEX Router、USDT、Chainlink 预言机、黑洞地址），便于直接二次开发。
 
-# 质押合约
-## 1. 质押代币奖励代币，推荐人分销奖励
-1. 向合约内质押token，奖励额度为质押数量的3倍，每天可提千分之三
-质押的币直接销毁
-2. 绑定推荐关系接口
-3. 获得推荐人产出数量的一定百分比提现额度 直推25%
-间接50%。扣除当前用户挖矿总额
-https://github.com/sdzczh/solidity-contract/blob/main/contract/Pledge/1.sol
+> 本仓库仅作模板参考。部署前请自行审计、测试并确认全部参数；生产环境建议使用多签管理权限，并对税率、分红、预言机等关键参数设置硬上限。
 
-# 其他合约
-## 1.create2合约
-使用工厂合约可以预测将要进行部署的合约的合约地址
+## 目录结构
 
-https://github.com/sdzczh/solidity-contract/blob/main/contract/Others/create2.sol
+```text
+contract/
+├── ERC20/           ERC-20 代币与交易机制
+├── ERC404/          ERC404 混合资产（FT + NFT）
+├── ERC415/          ERC415 转账即交易协议
+├── ERC721/          ERC721 基础模板
+├── ERC1155/         ERC1155 基础模板
+├── Staking/         LP / 代币质押
+├── Pledge/          代币质押奖励
+├── Prediction/      价格预测竞猜
+├── Factory/         代币工厂
+├── Monitor/         撤池识别与风险监控
+└── Others/          create2 等工具合约
+```
 
-# ERC404合约
+## ERC-20 机制代币
 
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC404/ERC404.sol
+### 基础
 
-# ERC415协议
-## 1、标准协议
-向合约内转入平台币（ETH、BNB）获得代币，向合约内转入代币获得平台币（ETH、BNB）
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC415/ERC415.sol
-## 2、有分红和推荐人模式
-https://github.com/sdzczh/solidity-contract/blob/main/contract/ERC415/rate.sol
+| 合约 | 说明 |
+| --- | --- |
+| [Basics.sol](contract/ERC20/Basics.sol) | 标准 ERC-20，无任何机制 |
+| [RateFreely.sol](contract/ERC20/RateFreely.sol) | 买入、卖出分别设置不同费率并流向不同地址；加池后调用 `setPair` 生效 |
 
-### 区块链 Solidity 智能合约交流QQ群：646415507
+### 交易税与风控
+
+| 合约 | 说明 |
+| --- | --- |
+| [TaxSplitToken.sol](contract/ERC20/TaxSplitToken.sol) | 综合税改模板：基础买卖税按黑洞/营销/回流/LP 分红多桶拆分；动态卖税、盈利税、阶梯撤池税、底池每日通缩；双边加池回流；`processLP` 实时直推 LP 分红 |
+| [AntiBotToken.sol](contract/ERC20/AntiBotToken.sol) | Reflection 持币分红 + 黑/白名单 + 按时间开关交易 + 自动拉黑高频地址 |
+| [LpRemovalMonitor.sol](contract/Monitor/LpRemovalMonitor.sol) | 带撤池识别与风险处理的代币：买卖税费拆分、LP 分红追踪器、撤池检测与流动性保护 |
+| [ERC314Token.sol](contract/ERC20/ERC314Token.sol) | 转账即交易：向合约转入主链币买币，转入代币卖币；交易冷却与流动性锁仓 |
+
+### 持币分红
+
+| 合约 | 说明 |
+| --- | --- |
+| [HoldDividendBNB.sol](contract/ERC20/HoldDividendBNB.sol) | 持币分红 BNB，另设营销钱包；最低持仓门槛，卖出保留尾数 |
+| [RebaseDividend.sol](contract/ERC20/RebaseDividend.sol) | Rebase 持币分红本币 + 营销钱包；开盘前高滑点保护 |
+| [HoldDividendToken.txt](contract/ERC20/HoldDividendToken.txt) | 持币分红其他代币（USDT/USDC 等），含黑/白名单、销毁、营销钱包、最低持仓门槛 |
+| [BlackholeDividendToken.sol](contract/ERC20/BlackholeDividendToken.sol) | 黑洞分红：代币转入黑洞地址后才获得分红资格，可配置分红币种 |
+
+### LP 分红与回流
+
+| 合约 | 说明 |
+| --- | --- |
+| [LPDividend.sol](contract/ERC20/LPDividend.sol) | 加 LP 分红 USDT，十级推荐奖励本币，营销钱包、限购、自动杀区块机器人 |
+| [AddUsdtLP.sol](contract/ERC20/AddUsdtLP.sol) | 手续费回流 USDT 加池，销毁、营销、基金会分配 |
+| [LpMiningToken.sol](contract/ERC20/LpMiningToken.sol) | LP 挖矿：按 LP 份额每日产出本币，推荐关系额外奖励 |
+| [LpStakingVault.sol](contract/Staking/LpStakingVault.sol) | LP 质押：固定期限、按日收益、推荐人分成、管理员审核与参数调整 |
+| [Pledge/1.sol](contract/Pledge/1.sol) | 代币质押：质押数量放大奖池、按日释放、两级推荐分成、旧币换新币场景 |
+
+### 多级推荐
+
+| 合约 | 说明 |
+| --- | --- |
+| [ReferralDividendToken.sol](contract/ERC20/ReferralDividendToken.sol) | 多级推荐分红、买卖不一致费率、回流与营销钱包、买入时间限制、单笔数量限制 |
+| [LPDividend.sol](contract/ERC20/LPDividend.sol) | 推荐关系绑定与十级推荐奖励（与 LP 分红组合） |
+
+### Mint 与通缩
+
+| 合约 | 说明 |
+| --- | --- |
+| [MintBurnToken.sol](contract/ERC20/MintBurnToken.sol) | 开盘前 Mint 私募；开盘后按周期燃烧底池代币，触发条件与燃烧率可配，剩余阈值自动停止 |
+| [TaxSplitToken.sol](contract/ERC20/TaxSplitToken.sol) | 底池每日通缩 + 撤池税 + 动态卖税组合 |
+
+## ERC404 / ERC415
+
+| 合约 | 说明 |
+| --- | --- |
+| [ERC404.sol](contract/ERC404/ERC404.sol) | ERC404 基础实现，FT 与 NFT 数量联动 |
+| [P_ERC404.sol](contract/ERC404/P_ERC404.sol) | ERC404 另一版基础实现 |
+| [ExampleERC404.sol](contract/ERC404/ExampleERC404.sol) | ERC404 示例发行合约，含元数据与按 id 生成的属性 |
+| [ERC415.sol](contract/ERC415/ERC415.sol) | ERC415 标准：向合约转入主链币获得代币，转入代币换回主链币 |
+| [rate.sol](contract/ERC415/rate.sol) | ERC415 + 买卖滑点 + 邀请人分成 + 营销/销毁分配 |
+
+## 预测竞猜
+
+| 合约 | 说明 |
+| --- | --- |
+| [PredictionPool.sol](contract/Prediction/PredictionPool.sol) | 基于 Chainlink 价格的多轮涨跌竞猜；手续费按直推/二代/三代/指定地址分配；支持推荐绑定与轮次结算 |
+
+## 工厂与工具
+
+| 合约 | 说明 |
+| --- | --- |
+| [TokenFactory.sol](contract/Factory/TokenFactory.sol) | 一键部署标准 ERC-20 并记录创建结果 |
+| [create2.sol](contract/Others/create2.sol) | 使用 CREATE2 预计算并部署合约地址 |
+| [ERC721/Basics.sol](contract/ERC721/Basics.sol) | 标准 ERC-721 基础模板 |
+| [ERC1155/Basics.sol](contract/ERC1155/Basics.sol) | 标准 ERC-1155 基础模板 |
+
+## 编译说明
+
+- 依赖 OpenZeppelin 的合约请按 `pragma` 选择版本：低于 `0.8.20` 使用 OpenZeppelin v4，`0.8.20` 及以上使用 v5。
+- 建议统一开启优化器：`optimizer = true`，`runs = 200`。
+- 部分综合合约（如 `TaxSplitToken`、`MintBurnToken`、`LpMiningToken`、`LpRemovalMonitor`）未开启优化器时字节码会超过 24KB，部署时必须开启优化器或拆分逻辑。
+- `TaxSplitToken`、`LpStakingVault`、`RateFreely`、`TokenFactory`、`ExampleERC404` 需要先安装对应版本的 OpenZeppelin。
+- `AntiBotToken` 使用 Solidity `0.6.12`，其余合约均为 `0.8.x`。
+- `HoldDividendToken.txt` 为单文件源码，编译时可复制为 `.sol` 文件。
+
+## 参数与安全提示
+
+- 所有费率、门槛、推荐层级、分红间隔等参数均应设置硬上限，避免误配置导致资金或税率异常。
+- 营销钱包、回流地址、LP 接收地址等建议使用多签，并在部署后确认权限归属。
+- 涉及 Chainlink 预言机的合约需确认目标链上的喂价地址与心跳时间。
+- 分红类合约需关注准备金不足、循环发放 gas 消耗、排除地址配置等边界情况。
+- 撤池税、动态税、盈利税等机制只能在代币侧生效，无法拦截交易对中的主链币/稳定币一侧。
+
+## 更新记录
+
+- 2026-12-12：统一整理机制模板，移除项目名称、代币品牌与部署钱包地址；新增税改、风控、多级推荐、黑洞分红、Mint 通缩、LP 挖矿、ERC314、LP 质押、预测竞猜、工厂和撤池监控模板；修复 `AddUsdtLP` 重复函数与 ERC404 示例导入路径。
+
+## 交流
+
+区块链 Solidity 智能合约交流 QQ 群：646415507

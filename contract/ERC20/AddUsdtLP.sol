@@ -384,11 +384,6 @@ abstract contract AbsToken is IERC20, Ownable {
         _feeWhiteList[addr] = enable;
     }
 
-    //查看是否手续费白名单
-    function isFeeWhiteList(address addr) external view returns (bool){
-        return _feeWhiteList[addr];
-    }
-
     //移除黑名单
     function removeBlackList(address addr) external onlyOwner {
         _blackList[addr] = false;
@@ -422,9 +417,9 @@ contract AddUsdtLP is AbsToken {
     //总量 120亿
         120 * 10 ** 8,
     //营销钱包
-        address(0x5A198036702A6354315B584Fe602Cfbc90D5183A),
+        msg.sender,
     //分红钱包,
-        address(0x3086389895D9Dc240993F60F1633fb1Cf0ADec9A)
+        msg.sender
     ){
 
     }

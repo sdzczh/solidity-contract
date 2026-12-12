@@ -1,16 +1,16 @@
 //SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.0;
 
-import "./ERC404/P_ERC404.sol";
+import "./P_ERC404.sol";
 import "@openzeppelin/contracts/utils/Strings.sol";
 
-contract Pandora is ERC404 {
+contract ExampleERC404 is ERC404 {
     string public dataURI;
     string public baseTokenURI;
 
     constructor(
         address _owner
-    ) ERC404("Pandora", "PANDORA", 18, 10000, _owner) {
+    ) ERC404("Example 404", "EX404", 18, 10000, _owner) {
         balanceOf[_owner] = 10000 * 10 ** 18;
     }
 
@@ -56,8 +56,8 @@ contract Pandora is ERC404 {
 
             string memory jsonPreImage = string.concat(
                 string.concat(
-                    string.concat('{"name": "Pandora #', Strings.toString(id)),
-                    '","description":"A collection of 10,000 Replicants enabled by ERC404, an experimental token standard.","external_url":"https://pandora.build","image":"'
+                    string.concat('{"name": "Example 404 #', Strings.toString(id)),
+                    '","description":"Example ERC404 collection.","external_url":"","image":"'
                 ),
                 string.concat(dataURI, image)
             );

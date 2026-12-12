@@ -48,10 +48,10 @@ abstract contract ERC314 is IEERC314 {
     _symbol = symbol_;
     _totalSupply = totalSupply_;
     _maxWallet = 100000000000000000;
-    owner = 0x09B37eE5165e9ef33E1fC4Bf37e3eb8C194414a6;
+    owner = msg.sender;
     tradingEnable = false;
     maxWalletEnable = true;
-    marketAddress = 0x09B37eE5165e9ef33E1fC4Bf37e3eb8C194414a6;
+    marketAddress = msg.sender;
     _balances[owner] = totalSupply_ / 2;
     uint256 liquidityAmount = totalSupply_ - _balances[owner];
     _balances[address(this)] = liquidityAmount;

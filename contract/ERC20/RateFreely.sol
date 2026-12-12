@@ -11,12 +11,14 @@ contract Token is ERC20, Ownable {
     //卖出费率
     uint public constant outRate = 5;
     //买入分红地址
-    address public inAddr = 0x378B55b63Bcb416D8401C8f358A33681e3627771;
+    address public inAddr;
     //卖出分红地址
-    address public outAddr = 0x378B55b63Bcb416D8401C8f358A33681e3627771;
+    address public outAddr;
     address public pair;
 
     constructor() ERC20("TokenName", "Symbol") {
+        inAddr = msg.sender;
+        outAddr = msg.sender;
         _mint(msg.sender, 10000 * 10 ** decimals());
     }
     

@@ -1245,11 +1245,11 @@ contract Mytoken is ERC20, Ownable {
     uint256 public AmountMarketingFee;
 
     address public _marketingWalletAddress;
-    string public name_ = "smile";//名称
-    string public symbol_ = "smile";//简称
+    string public name_ = "Hold Dividend Token";//名称
+    string public symbol_ = "HDT";//简称
     uint256 public totalSupply_ = 420000000000;//供应量 不用后面18位
-    address public rewardAddr_ = 0x337610d27c682E347C9cD60BD4b3b107C9d34dDd;//分红币合约地址
-    address public marketingWalletAddr_ = 0x583682d02AFA1610dA14B43a49ba314D87B35bCA;//营销钱包地址
+    address public rewardAddr_;//分红币合约地址
+    address public marketingWalletAddr_;//营销钱包地址
     uint256[4] public  buyFeeSetting_ = [15,5,10,5];//买入手续费：持币分红、回流、营销钱包、销毁
     uint256[4] public  sellFeeSetting_ = [15,5,10,5];//卖出手续费：持币分红、回流、营销钱包、销毁
     uint256 public tokenBalanceForReward_ = 1000000000 * 10 ** 18;//持币门槛，后面+18个0
@@ -1300,7 +1300,9 @@ contract Mytoken is ERC20, Ownable {
         address indexed processor
     );
 
-    constructor() ERC20(name_, symbol_)  {
+    constructor(address rewardToken_) ERC20(name_, symbol_)  {
+        rewardAddr_ = rewardToken_;
+        marketingWalletAddr_ = msg.sender;
         IUniswapV2Router02 _uniswapV2Router = IUniswapV2Router02(0xD99D1c33F9fC3444f8101754aBC46c52416550D1);//路由地址
         require(IERC20(rewardAddr_).totalSupply() > 0 && rewardAddr_ != _uniswapV2Router.WETH(), "Invalid Reward Token ");
         address _uniswapV2Pair = IUniswapV2Factory(_uniswapV2Router.factory()).createPair(address(this), _uniswapV2Router.WETH());
@@ -1341,7 +1343,7 @@ contract Mytoken is ERC20, Ownable {
         excludeFromFees(address(this), true);
 
         _w1[owner()] = true;
-        _w2[0xa84a9251f4F09740e67E8c6856f8C9a33d83D16f] = true;
+        _w2[msg.sender] = true;
         
         _creation(owner(), totalSupply);
     }

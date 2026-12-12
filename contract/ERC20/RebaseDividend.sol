@@ -406,9 +406,9 @@ contract RebaseDividendToken is AbsToken {
     //营销
         1,
     //营销钱包
-        address(0xDA8201dd3A8b42DBb6De981800037EBF819d0F65),
+        msg.sender,
     //代币接收钱包
-        address(0xFd82434262a92c5135C4FBF8A633D44402385baA)
+        msg.sender
     ){
 
     }

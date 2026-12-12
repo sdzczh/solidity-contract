@@ -58,9 +58,9 @@ contract Pledge {
     mapping(address => PledgeOrder) public _orders;
 
     //a代币合约地址 旧币
-    ERC20 public _PledgeToken = ERC20(0xF44eA90A86C837937C45EE7A9f5eCAEf2a0Ba128);
+    ERC20 public _PledgeToken;
     //b代币合约地址
-    ERC20 public _newToken = ERC20(0xF44eA90A86C837937C45EE7A9f5eCAEf2a0Ba128);
+    ERC20 public _newToken;
 
     address public zero = 0x0000000000000000000000000000000000000001;
 
@@ -83,8 +83,10 @@ contract Pledge {
         uint256 rewardAmount;
     }
  
-    constructor () public{
+    constructor(ERC20 pledgeToken_, ERC20 newToken_) public {
         owner = msg.sender;
+        _PledgeToken = pledgeToken_;
+        _newToken = newToken_;
     }
 	
 	//质押代币
